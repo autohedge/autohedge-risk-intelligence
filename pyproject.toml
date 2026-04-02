@@ -1,0 +1,87 @@
+[tool.poetry]
+name = "autohedge-risk-intelligence"
+version = "0.1.0"
+description = "AI/ML engine untuk analisa macro events, on-chain forensics, dan sentiment analysis"
+authors = ["AutoHedge Team <dev@useautohedge.com>"]
+readme = "README.md"
+packages = [{include = "autohedge_risk_intelligence"}]
+
+[tool.poetry.dependencies]
+python = "^3.11"
+pydantic = "^2.9.0"
+pydantic-settings = "^2.6.0"
+fastapi = "^0.115.0"
+uvicorn = {extras = ["standard"], version = "^0.32.0"}
+redis = "^5.2.0"
+celery = "^5.4.0"
+httpx = {extras = ["http2"], version = "^0.27.0"}
+websockets = "^14.1"
+structlog = "^24.4.0"
+opentelemetry-api = "^1.28"
+opentelemetry-sdk = "^1.28"
+opentelemetry-instrumentation-fastapi = "^0.49b0"
+opentelemetry-exporter-prometheus = "^1.18"
+prometheus-client = "^0.21.0"
+slowapi = "^0.1.9"
+python-jose = {extras = ["cryptography"], version = "^3.3.0"}
+passlib = {extras = ["bcrypt"], version = "^1.7.4"}
+python-multipart = "^0.0.12"
+sqlalchemy = "^2.0.0"
+asyncpg = "^0.29.0"
+alembic = "^1.13.0"
+
+# Optional ML / Data dependencies (install dengan `poetry install --extras ml`)
+numpy = {version = "^2.1.0", optional = true}
+pandas = {version = "^2.2.0", optional = true}
+torch = {version = "^2.5.0", optional = true}
+scikit-learn = {version = "^1.5.0", optional = true}
+mlflow = {version = "^2.18.0", optional = true}
+
+[tool.poetry.extras]
+ml = ["numpy", "pandas", "torch", "scikit-learn", "mlflow"]
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.3.0"
+pytest-cov = "^6.0.0"
+pytest-asyncio = "^0.24.0"
+pytest-mock = "^3.14.0"
+ruff = "^0.8.0"
+mypy = "^1.13.0"
+pre-commit = "^4.0.0"
+testcontainers = {extras = ["redis", "postgresql"], version = "^4.8.0"}
+locust = "^24.11.0"
+
+[tool.poetry.scripts]
+autohedge-risk = "autohedge_risk_intelligence.cli:main"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "B", "C4", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["autohedge_risk_intelligence"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--cov=autohedge_risk_intelligence --cov-report=html --cov-report=term"
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "redis.*", "mlflow.*", "torch.*", "numpy.*", "pandas.*", "sklearn.*"]
+ignore_missing_imports = true

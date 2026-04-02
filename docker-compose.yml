@@ -1,0 +1,153 @@
+# Docker Compose untuk autohedge-risk-intelligence
+# Untuk development dan testing
+
+version: "3.8"
+
+services:
+  # Main application
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: autohedge-risk-api
+    ports:
+      - "8000:8000"
+    environment:
+      - ENVIRONMENT=development
+      - REDIS_URL=redis://redis:6379/0
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/risk_intelligence
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - LOG_LEVEL=DEBUG
+    depends_on:
+      - redis
+      - postgres
+    volumes:
+      - ./src:/app/src
+    command: uvicorn autohedge_risk_intelligence.api.app:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - autohedge-network
+
+  # Celery worker
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: autohedge-risk-celery
+    environment:
+      - ENVIRONMENT=development
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+    depends_on:
+      - redis
+    volumes:
+      - ./src:/app/src
+    command: celery -A autohedge_risk_intelligence.tasks worker --loglevel=info
+    networks:
+      - autohedge-network
+
+  # Celery beat (scheduler)
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: autohedge-risk-beat
+    environment:
+      - ENVIRONMENT=development
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+    depends_on:
+      - redis
+    volumes:
+      - ./src:/app/src
+    command: celery -A autohedge_risk_intelligence.tasks beat --loglevel=info
+    networks:
+      - autohedge-network
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: autohedge-risk-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - autohedge-network
+
+  # PostgreSQL
+  postgres:
+    image: postgres:16-alpine
+    container_name: autohedge-risk-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=risk_intelligence
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - autohedge-network
+
+  # Prometheus (metrics)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: autohedge-risk-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    networks:
+      - autohedge-network
+
+  # Grafana (dashboard)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: autohedge-risk-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./docker/grafana/dashboards:/etc/grafana/provisioning/dashboards
+    depends_on:
+      - prometheus
+    networks:
+      - autohedge-network
+
+  # Jaeger (tracing)
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: autohedge-risk-jaeger
+    ports:
+      - "5775:5775/udp"
+      - "6831:6831/udp"
+      - "6832:6832/udp"
+      - "5778:5778"
+      - "16686:16686"  # UI
+      - "14268:14268"
+      - "14250:14250"
+      - "9411:9411"
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    networks:
+      - autohedge-network
+
+volumes:
+  redis-data:
+  postgres-data:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  autohedge-network:
+    driver: bridge

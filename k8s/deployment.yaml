@@ -1,0 +1,199 @@
+# Kubernetes manifests untuk autohedge-risk-intelligence
+---
+# ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: risk-intelligence-config
+  namespace: autohedge
+data:
+  ENVIRONMENT: "production"
+  LOG_LEVEL: "INFO"
+  REDIS_URL: "redis://redis-service:6379/0"
+  CELERY_BROKER_URL: "redis://redis-service:6379/1"
+  CELERY_RESULT_BACKEND: "redis://redis-service:6379/2"
+
+---
+# Secret
+apiVersion: v1
+kind: Secret
+metadata:
+  name: risk-intelligence-secret
+  namespace: autohedge
+type: Opaque
+stringData:
+  DATABASE_URL: "postgresql://user:password@postgres-service:5432/risk_intelligence"
+  API_KEY: "your-api-key"
+  JWT_SECRET: "your-jwt-secret"
+  FRED_API_KEY: "your-fred-api-key"
+  WHALE_ALERT_API_KEY: "your-whale-alert-api-key"
+  DUNE_API_KEY: "your-dune-api-key"
+  TWITTER_BEARER_TOKEN: "your-twitter-token"
+  NEWS_API_KEY: "your-news-api-key"
+
+---
+# Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: risk-intelligence-api
+  namespace: autohedge
+  labels:
+    app: risk-intelligence
+    component: api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: risk-intelligence
+      component: api
+  template:
+    metadata:
+      labels:
+        app: risk-intelligence
+        component: api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: api
+        image: ghcr.io/useautohedge/autohedge-risk-intelligence:latest
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: ENVIRONMENT
+          valueFrom:
+            configMapKeyRef:
+              name: risk-intelligence-config
+              key: ENVIRONMENT
+        - name: LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: risk-intelligence-config
+              key: LOG_LEVEL
+        - name: REDIS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: risk-intelligence-config
+              key: REDIS_URL
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: risk-intelligence-secret
+              key: DATABASE_URL
+        - name: API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: risk-intelligence-secret
+              key: API_KEY
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: risk-intelligence-secret
+              key: JWT_SECRET
+        - name: FRED_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: risk-intelligence-secret
+              key: FRED_API_KEY
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+
+---
+# Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: risk-intelligence-service
+  namespace: autohedge
+  labels:
+    app: risk-intelligence
+    component: api
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8000
+    protocol: TCP
+    name: http
+  selector:
+    app: risk-intelligence
+    component: api
+
+---
+# HorizontalPodAutoscaler
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: risk-intelligence-hpa
+  namespace: autohedge
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: risk-intelligence-api
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+
+---
+# PodDisruptionBudget
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: risk-intelligence-pdb
+  namespace: autohedge
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: risk-intelligence
+      component: api
+
+---
+# ServiceMonitor (Prometheus Operator)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: risk-intelligence
+  namespace: autohedge
+spec:
+  selector:
+    matchLabels:
+      app: risk-intelligence
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 30s
